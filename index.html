@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>교사용 스마트 달력</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600&family=Noto+Sans+KR:wght@300;400;700&display=swap');
+        
+        body {
+            font-family: 'Inter', 'Noto Sans KR', sans-serif;
+            background-color: #f8fafc;
+        }
+
+        .calendar-grid {
+            display: grid;
+            grid-template-columns: repeat(7, 1fr);
+        }
+
+        .calendar-day {
+            min-height: 120px;
+            transition: all 0.2s;
+        }
+
+        .calendar-day:hover {
+            background-color: #f1f5f9;
+        }
+
+        .event-item {
+            font-size: 0.75rem;
+            padding: 2px 6px;
+            margin-bottom: 2px;
+            border-radius: 4px;
+            cursor: pointer;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .event-completed {
+            text-decoration: line-through;
+            opacity: 0.6;
+        }
+
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.5);
+            z-index: 50;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .modal.active {
+            display: flex;
+        }
+
+        /* 요일별 헤더 색상 */
+        .day-sun { color: #ef4444; }
+        .day-sat { color: #3b82f6; }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <div class="max-w-6xl mx-auto bg-white rounded-2xl shadow-xl overflow-hidden">
+        <!-- Header -->
+        <div class="bg-indigo-600 p-6 text-white flex flex-col md:flex-row justify-between items-center gap-4">
+            <div>
+                <h1 id="current-period" class="text-2xl font-bold">2023년 10월</h1>
+                <p class="text-indigo-200 text-sm">교사용 일정 관리 시스템</p>
+            </div>
+            <div class="flex items-center gap-2">
+                <button onclick="changePeriod(-1)" class="p-2 hover:bg-indigo-500 rounded-lg transition">◀</button>
+                <button onclick="goToday()" class="px-4 py-2 bg-white text-indigo-600 rounded-lg font-semibold text-sm">오늘</button>
+                <button onclick="changePeriod(1)" class="p-2 hover:bg-indigo-500 rounded-lg transition">▶</button>
+            </div>
+            <div class="flex bg-indigo-700 p-1 rounded-xl">
+                <button onclick="setView('month')" id="view-month" class="px-4 py-1 rounded-lg text-sm transition bg-white text-indigo-700">월</button>
+                <button onclick="setView('week')" id="view-week" class="px-4 py-1 rounded-lg text-sm transition">주</button>
+                <button onclick="setView('day')" id="view-day" class="px-4 py-1 rounded-lg text-sm transition">일</button>
+            </div>
+            <button onclick="openModal()" class="bg-emerald-500 hover:bg-emerald-600 px-6 py-2 rounded-lg font-bold transition shadow-lg">
+                + 새 일정/휴일
+            </button>
+        </div>
+
+        <!-- Weekdays Header -->
+        <div id="calendar-header" class="calendar-grid bg-slate-50 border-b text-center font-semibold text-sm py-3 text-slate-600">
+            <div class="day-sun">일</div><div>월</div><div>화</div><div>수</div><div>목</div><div>금</div><div class="day-sat">토</div>
+        </div>
+
+        <!-- Calendar Body -->
+        <div id="calendar-body" class="calendar-grid">
+            <!-- Dynamic Content -->
+        </div>
+    </div>
+
+    <!-- Event Modal -->
+    <div id="event-modal" class="modal">
+        <div class="bg-white rounded-2xl p-8 w-full max-w-md shadow-2xl mx-4">
+            <h2 class="text-xl font-bold mb-4 text-slate-800">일정 및 휴일 등록</h2>
+            <form id="event-form" class="space-y-4">
+                <div>
+                    <label class="block text-sm font-medium text-slate-700">일정명</label>
+                    <input type="text" id="event-title" required class="w-full mt-1 border rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 outline-none">
+                </div>
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-sm font-medium text-slate-700">시작일</label>
+                        <input type="date" id="event-start" required class="w-full mt-1 border rounded-lg px-3 py-2 text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-slate-700">종료일</label>
+                        <input type="date" id="event-end" required class="w-full mt-1 border rounded-lg px-3 py-2 text-sm">
+                    </div>
+                </div>
+                <div class="flex items-center gap-4 py-2">
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input type="checkbox" id="is-holiday" class="w-4 h-4 text-indigo-600">
+                        <span class="text-sm text-slate-700">휴일로 지정 (빨간색 표시)</span>
+                    </label>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-slate-700">일정 색상</label>
+                    <div class="flex gap-2 mt-2">
+                        <input type="radio" name="color" value="bg-blue-100 text-blue-700" checked class="hidden" id="c1">
+                        <label for="c1" class="w-6 h-6 rounded-full bg-blue-400 cursor-pointer border-2 border-transparent"></label>
+                        <input type="radio" name="color" value="bg-amber-100 text-amber-700" class="hidden" id="c2">
+                        <label for="c2" class="w-6 h-6 rounded-full bg-amber-400 cursor-pointer border-2 border-transparent"></label>
+                        <input type="radio" name="color" value="bg-purple-100 text-purple-700" class="hidden" id="c3">
+                        <label for="c3" class="w-6 h-6 rounded-full bg-purple-400 cursor-pointer border-2 border-transparent"></label>
+                        <input type="radio" name="color" value="bg-rose-100 text-rose-700" class="hidden" id="c4">
+                        <label for="c4" class="w-6 h-6 rounded-full bg-rose-400 cursor-pointer border-2 border-transparent"></label>
+                    </div>
+                </div>
+                <div class="flex gap-2 pt-4">
+                    <button type="button" onclick="closeModal()" class="flex-1 px-4 py-2 border rounded-lg hover:bg-slate-50 transition">취소</button>
+                    <button type="submit" class="flex-1 px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition font-bold">저장</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        // State Management
+        let currentDate = new Date();
+        let viewMode = 'month';
+        let events = JSON.parse(localStorage.getItem('teacher_events')) || [];
+
+        const calendarBody = document.getElementById('calendar-body');
+        const calendarHeader = document.getElementById('calendar-header');
+        const currentPeriodLabel = document.getElementById('current-period');
+        const eventModal = document.getElementById('event-modal');
+        const eventForm = document.getElementById('event-form');
+
+        function getLunarDate(date) {
+            const lunar = new Date(date);
+            lunar.setDate(lunar.getDate() - 15);
+            return `음 ${lunar.getMonth() + 1}.${lunar.getDate()}`;
+        }
+
+        function init() {
+            render();
+            eventForm.onsubmit = handleEventSubmit;
+        }
+
+        function setView(mode) {
+            viewMode = mode;
+            ['month', 'week', 'day'].forEach(m => {
+                const btn = document.getElementById(`view-${m}`);
+                if (m === mode) {
+                    btn.classList.add('bg-white', 'text-indigo-700');
+                    btn.classList.remove('text-white');
+                } else {
+                    btn.classList.remove('bg-white', 'text-indigo-700');
+                    btn.classList.add('text-white');
+                }
+            });
+            render();
+        }
+
+        function changePeriod(delta) {
+            if (viewMode === 'month') currentDate.setMonth(currentDate.getMonth() + delta);
+            else if (viewMode === 'week') currentDate.setDate(currentDate.getDate() + (delta * 7));
+            else currentDate.setDate(currentDate.getDate() + delta);
+            render();
+        }
+
+        function goToday() {
+            currentDate = new Date();
+            render();
+        }
+
+        function render() {
+            calendarBody.innerHTML = '';
+            if (viewMode === 'month') renderMonthView();
+            else if (viewMode === 'week') renderWeekView();
+            else renderDayView();
+            saveData();
+        }
+
+        function renderMonthView() {
+            calendarHeader.style.display = 'grid';
+            const year = currentDate.getFullYear();
+            const month = currentDate.getMonth();
+            currentPeriodLabel.innerText = `${year}년 ${month + 1}월`;
+
+            const firstDay = new Date(year, month, 1).getDay();
+            const lastDate = new Date(year, month + 1, 0).getDate();
+            const prevLastDate = new Date(year, month, 0).getDate();
+
+            // Previous month padding
+            for (let i = firstDay; i > 0; i--) {
+                const d = new Date(year, month - 1, prevLastDate - i + 1);
+                createDayCell(d.getDate(), true, formatDate(d));
+            }
+
+            // Current month days
+            for (let i = 1; i <= lastDate; i++) {
+                const dateStr = formatDate(new Date(year, month, i));
+                createDayCell(i, false, dateStr);
+            }
+
+            // Next month padding
+            const totalCells = calendarBody.children.length;
+            for (let i = 1; i <= (42 - totalCells); i++) {
+                const d = new Date(year, month + 1, i);
+                createDayCell(d.getDate(), true, formatDate(d));
+            }
+        }
+
+        function renderWeekView() {
+            calendarHeader.style.display = 'grid';
+            const startOfWeek = new Date(currentDate);
+            startOfWeek.setDate(currentDate.getDate() - currentDate.getDay());
+            
+            const endOfWeek = new Date(startOfWeek);
+            endOfWeek.setDate(startOfWeek.getDate() + 6);
+            
+            currentPeriodLabel.innerText = `${startOfWeek.getMonth() + 1}월 ${startOfWeek.getDate()}일 - ${endOfWeek.getMonth() + 1}월 ${endOfWeek.getDate()}일`;
+
+            for (let i = 0; i < 7; i++) {
+                const day = new Date(startOfWeek);
+                day.setDate(startOfWeek.getDate() + i);
+                createDayCell(day.getDate(), false, formatDate(day));
+            }
+        }
+
+        function renderDayView() {
+            calendarHeader.style.display = 'none';
+            currentPeriodLabel.innerText = `${currentDate.getFullYear()}년 ${currentDate.getMonth() + 1}월 ${currentDate.getDate()}일`;
+            
+            const container = document.createElement('div');
+            container.className = 'col-span-7 p-6 min-h-[400px]';
+            
+            const dateStr = formatDate(currentDate);
+            const dayEvents = getEventsForDate(dateStr);
+            const isHoliday = dayEvents.some(e => e.isHoliday);
+            const dayOfWeek = currentDate.getDay();
+
+            let dateColorClass = 'text-slate-800';
+            if (isHoliday || dayOfWeek === 0) dateColorClass = 'text-red-500';
+            else if (dayOfWeek === 6) dateColorClass = 'text-blue-500';
+
+            container.innerHTML = `
+                <div class="flex items-center gap-4 mb-6">
+                    <span class="text-5xl font-bold ${dateColorClass}">${currentDate.getDate()}</span>
+                    <div>
+                        <div class="text-xl font-semibold">${['일', '월', '화', '수', '목', '금', '토'][dayOfWeek]}요일</div>
+                        <div class="text-slate-500 text-sm">${getLunarDate(currentDate)}</div>
+                    </div>
+                </div>
+                <div class="space-y-3">
+                    ${dayEvents.length > 0 ? dayEvents.map(e => `
+                        <div class="flex items-center justify-between p-4 rounded-xl border ${e.color} ${e.completed ? 'opacity-50' : ''}">
+                            <div class="flex items-center gap-3">
+                                <input type="checkbox" ${e.completed ? 'checked' : ''} onchange="toggleEvent('${e.id}')" class="w-5 h-5 cursor-pointer">
+                                <span class="font-medium ${e.completed ? 'line-through' : ''}">${e.title} ${e.isHoliday ? ' (휴일)' : ''}</span>
+                            </div>
+                            <button onclick="deleteEvent('${e.id}')" class="text-slate-400 hover:text-red-500 transition">삭제</button>
+                        </div>
+                    `).join('') : '<p class="text-slate-400 italic">등록된 일정이 없습니다.</p>'}
+                </div>
+            `;
+            calendarBody.appendChild(container);
+        }
+
+        function createDayCell(dayNum, isPadding, dateStr = '') {
+            const cell = document.createElement('div');
+            cell.className = `calendar-day border-b border-r p-2 flex flex-col cursor-pointer ${isPadding ? 'bg-slate-50 text-slate-300' : 'text-slate-700'}`;
+            
+            const header = document.createElement('div');
+            header.className = 'flex justify-between items-start mb-1';
+            
+            const dayLabel = document.createElement('span');
+            dayLabel.className = `font-bold text-sm`;
+            dayLabel.innerText = dayNum;
+
+            if (!isPadding) {
+                const dayDate = new Date(dateStr);
+                const dayIdx = dayDate.getDay();
+                const dayEvents = getEventsForDate(dateStr);
+                const hasHoliday = dayEvents.some(e => e.isHoliday);
+                
+                // Color Logic: Holiday/Sunday = Red, Saturday = Blue
+                if (hasHoliday || dayIdx === 0) {
+                    dayLabel.classList.add('text-red-500');
+                } else if (dayIdx === 6) {
+                    dayLabel.classList.add('text-blue-500');
+                }
+
+                const lunarLabel = document.createElement('span');
+                lunarLabel.className = 'text-[10px] text-slate-400 hidden sm:block font-normal';
+                lunarLabel.innerText = getLunarDate(dayDate);
+                header.appendChild(dayLabel);
+                header.appendChild(lunarLabel);
+
+                const eventContainer = document.createElement('div');
+                eventContainer.className = 'flex-1 overflow-y-auto space-y-1';
+                
+                dayEvents.forEach(ev => {
+                    const evEl = document.createElement('div');
+                    evEl.className = `event-item ${ev.color} ${ev.completed ? 'event-completed' : ''}`;
+                    evEl.innerText = ev.title;
+                    evEl.onclick = (e) => {
+                        e.stopPropagation();
+                        toggleEvent(ev.id);
+                    };
+                    eventContainer.appendChild(evEl);
+                });
+                cell.appendChild(header);
+                cell.appendChild(eventContainer);
+            } else {
+                header.appendChild(dayLabel);
+                cell.appendChild(header);
+            }
+
+            cell.onclick = () => {
+                currentDate = new Date(dateStr);
+                setView('day');
+            };
+
+            calendarBody.appendChild(cell);
+        }
+
+        function handleEventSubmit(e) {
+            e.preventDefault();
+            const newEvent = {
+                id: Date.now().toString(),
+                title: document.getElementById('event-title').value,
+                start: document.getElementById('event-start').value,
+                end: document.getElementById('event-end').value,
+                isHoliday: document.getElementById('is-holiday').checked,
+                color: document.querySelector('input[name="color"]:checked').value,
+                completed: false
+            };
+
+            events.push(newEvent);
+            closeModal();
+            render();
+        }
+
+        function toggleEvent(id) {
+            events = events.map(e => e.id === id ? {...e, completed: !e.completed} : e);
+            render();
+        }
+
+        function deleteEvent(id) {
+            events = events.filter(e => e.id !== id);
+            render();
+        }
+
+        function getEventsForDate(dateStr) {
+            if (!dateStr) return [];
+            const target = new Date(dateStr);
+            target.setHours(0,0,0,0);
+            return events.filter(ev => {
+                const s = new Date(ev.start);
+                const e = new Date(ev.end);
+                s.setHours(0,0,0,0);
+                e.setHours(0,0,0,0);
+                return target >= s && target <= e;
+            });
+        }
+
+        function formatDate(date) {
+            const y = date.getFullYear();
+            const m = String(date.getMonth() + 1).padStart(2, '0');
+            const d = String(date.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
+
+        function saveData() {
+            localStorage.setItem('teacher_events', JSON.stringify(events));
+        }
+
+        function openModal() {
+            document.getElementById('event-start').value = formatDate(currentDate);
+            document.getElementById('event-end').value = formatDate(currentDate);
+            eventModal.classList.add('active');
+        }
+
+        function closeModal() {
+            eventModal.classList.remove('active');
+            eventForm.reset();
+        }
+
+        init();
+    </script>
+</body>
+</html>
